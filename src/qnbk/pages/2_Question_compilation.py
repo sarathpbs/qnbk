@@ -9,6 +9,7 @@ import streamlit as st
 from loguru import logger
 
 from qnbk import DEFAULT_LATEX_EXPORT_DIR, DEFAULT_QUESTIONS_DIR, DEFAULT_TEMPLATE_DIR, DEFAULT_TEMPLATE_NAME
+from qnbk.cbt_exporter import build_cbt_bundle
 from qnbk.question_index import load_indexed_questions, rebuild_index, upsert_question
 from qnbk.styles import (
     get_chapters_badge_html,
@@ -537,17 +538,55 @@ if solutions_inline:
 st.write("")
 st.write("---")
 
-exp_col1, exp_col2 = st.columns([7, 3], vertical_alignment="center")
+exp_col1, exp_col2, exp_col3 = st.columns([5, 2.5, 2.5], vertical_alignment="center")
 with exp_col1:
     st.markdown(f"### 📦 Export Ready: **{len(chosen)} questions selected**")
     if len(chosen) == 0:
-        st.info("Select one or more questions from the list above to compile into a LaTeX/PDF worksheet.")
+        st.info("Select one or more questions from the list above to compile into a LaTeX/PDF worksheet or CBT bundle.")
 
 with exp_col2:
     export_clicked = st.button(
-        "🚀 Compile LaTeX & PDF Worksheet",
+        "🚀 Compile LaTeX & PDF",
         type="primary",
         disabled=len(chosen) == 0,
+        use_container_width=True,
+    )
+
+with exp_col3:
+    cbt_clicked = st.button(
+        "🖥️ Export CBT Bundle (.zip)",
+        disabled=len(chosen) == 0,
+        use_container_width=True,
+        help="Package selected questions and images into exam_bundle.zip for the CBT exam server.",
+    )
+
+with st.expander("⚙️ CBT Bundle Settings (Duration & Marking)", expanded=False):
+    cbt_c1, cbt_c2, cbt_c3 = st.columns(3)
+    with cbt_c1:
+        cbt_duration = st.number_input("Duration (minutes)", min_value=5, max_value=360, value=60, step=5)
+    with cbt_c2:
+        cbt_mark_correct = st.number_input("Marks for Correct", value=4.0, step=0.5)
+    with cbt_c3:
+        cbt_mark_wrong = st.number_input("Marks for Wrong", value=-1.0, step=0.5)
+
+if cbt_clicked and len(chosen) > 0:
+    bundle_bytes, missing_imgs = build_cbt_bundle(
+        chosen,
+        exam_title=title,
+        duration_minutes=int(cbt_duration),
+        marking_correct=float(cbt_mark_correct),
+        marking_wrong=float(cbt_mark_wrong),
+        project_root=Path.cwd(),
+    )
+    if missing_imgs:
+        st.warning(f"⚠️ {len(missing_imgs)} image(s) could not be found on disk: {', '.join(missing_imgs)}")
+    else:
+        st.success(f"✅ CBT bundle ready ({len(chosen)} questions, 0 missing images)!")
+    st.download_button(
+        "📥 Download exam_bundle.zip",
+        data=bundle_bytes,
+        file_name=f"exam_bundle_{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d_%H%M%S')}.zip",
+        mime="application/zip",
         use_container_width=True,
     )
 

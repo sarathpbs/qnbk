@@ -60,6 +60,9 @@ def init_db(db_path: Path | str) -> None:
                 );
                 """
             )
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(questions);").fetchall()}
+            if "chapter" not in cols:
+                conn.execute("ALTER TABLE questions ADD COLUMN chapter TEXT;")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_class ON questions(class);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_chapter ON questions(chapter);")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_topic ON questions(topic);")

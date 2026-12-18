@@ -186,3 +186,5 @@ data/images/
 
 # Database
 *.db
+chem_regular/
+chem_resonance/
