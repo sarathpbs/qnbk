@@ -490,3 +490,15 @@ def question_to_latex(q: dict, include_options: bool = True) -> tuple[str, str]:
         solution.append(sol_text_tex)
 
     return "\n".join(s), "\n".join(solution)
+
+
+def parse_question_dirs(raw_dirs: str) -> list[Path]:
+    """Parse a comma-separated string of directory paths into a deduplicated list of Paths."""
+    seen: set[str] = set()
+    dirs: list[Path] = []
+    for part in raw_dirs.split(","):
+        cleaned = part.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            dirs.append(Path(cleaned))
+    return dirs

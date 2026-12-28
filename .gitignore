@@ -186,3 +186,4 @@ data/images/
 
 # Database
 *.db
+chem_*/

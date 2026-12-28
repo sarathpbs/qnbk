@@ -8,6 +8,7 @@ import streamlit as st
 from qnbk import DEFAULT_QUESTIONS_DIR
 from qnbk.question_index import load_indexed_questions
 from qnbk.styles import inject_custom_css
+from qnbk.utils import parse_question_dirs
 
 st.set_page_config(
     page_title="Question Bank — Dashboard",
@@ -35,10 +36,20 @@ def main() -> None:
     )
 
     # Load questions to compute live metrics
-    q_dir = Path(st.text_input("Questions directory (relative to project root)", value=str(DEFAULT_QUESTIONS_DIR)))
+    raw_dirs = st.text_input(
+        "Questions directories (comma-separated, relative to project root)",
+        value=str(DEFAULT_QUESTIONS_DIR),
+    )
+    q_dirs = parse_question_dirs(raw_dirs)
     questions = []
-    if q_dir.exists():
-        questions = load_indexed_questions(str(q_dir))
+    missing_dirs = []
+    for q_dir in q_dirs:
+        if q_dir.exists():
+            questions.extend(load_indexed_questions(str(q_dir)))
+        else:
+            missing_dirs.append(str(q_dir))
+    if missing_dirs:
+        st.warning(f"Directory(ies) not found: {', '.join(missing_dirs)}")
 
     total_q = len(questions)
     mcq_q = sum(1 for q in questions if any((q.get("options") or {}).values()))

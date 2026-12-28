@@ -19,6 +19,7 @@ from qnbk.styles import (
 from qnbk.utils import (
     escape_latex,
     md_to_latex_minimal,
+    parse_question_dirs,
     question_to_latex,
     render_question_preview,
     write_md_file,
@@ -47,9 +48,15 @@ inject_custom_css()
 # Utilities & Data Loading
 # ---------------------------
 @st.cache_data(ttl=120, show_spinner="Loading questions...")
-def load_all_questions(qdir: Path) -> list[dict]:
-    """Load questions from SQLite index with automatic filesystem rebuild fallback."""
-    return load_indexed_questions(qdir)
+def load_all_questions(qdirs: tuple[str, ...]) -> list[dict]:
+    """Load questions from SQLite index across one or more directories."""
+    all_questions: list[dict] = []
+    for qdir in qdirs:
+        loaded = load_indexed_questions(qdir)
+        for q in loaded:
+            q["source_dir"] = qdir
+        all_questions.extend(loaded)
+    return all_questions
 
 
 def generate_difficulty_note(questions: list[dict]) -> str:
@@ -198,23 +205,32 @@ st.caption("Filter questions from your indexed repository, select items, and exp
 
 dir_col, refresh_col, rebuild_col = st.columns([7, 1.2, 1.2], vertical_alignment="bottom")
 with dir_col:
-    QUESTIONS_DIR = Path(st.text_input("Questions directory (relative to project root)", value=str(QUESTIONS_DIR)))
+    raw_dirs = st.text_input(
+        "Questions directories (comma-separated, relative to project root)",
+        value=str(QUESTIONS_DIR),
+    )
+    q_dirs = parse_question_dirs(raw_dirs)
+    existing_dirs = [d for d in q_dirs if d.exists()]
+    missing_dirs = [str(d) for d in q_dirs if not d.exists()]
 with refresh_col:
     if st.button("🔄 Refresh", help="Reload question cache", use_container_width=True):
         load_all_questions.clear()
         st.rerun()
 with rebuild_col:
     if st.button("🛠️ Reindex", help="Rebuild SQLite index from disk files", use_container_width=True):
-        count = rebuild_index(QUESTIONS_DIR)
+        count = sum(rebuild_index(d) for d in existing_dirs)
         load_all_questions.clear()
         st.success(f"Indexed {count} questions!")
         st.rerun()
 
-if not QUESTIONS_DIR.exists():
-    st.error(f"Questions directory '{QUESTIONS_DIR}' not found. Please ensure it exists.")
+if missing_dirs:
+    st.warning(f"Directory(ies) not found: {', '.join(missing_dirs)}")
+
+if not existing_dirs:
+    st.error("No valid questions directories found. Please ensure at least one exists.")
     st.stop()
 
-questions = load_all_questions(QUESTIONS_DIR)
+questions = load_all_questions(tuple(str(d) for d in existing_dirs))
 
 # ---------------------------
 # Sidebar Filters & Configuration
@@ -391,14 +407,14 @@ def toggle_selection(rpath: str) -> None:
 
 def select_all_filtered() -> None:
     for q in filtered:
-        r = q["relpath"]
+        r = q["path"]
         st.session_state.selected_questions.add(r)
         st.session_state[f"cb_{r}"] = True
 
 
 def deselect_all_filtered() -> None:
     for q in filtered:
-        r = q["relpath"]
+        r = q["path"]
         st.session_state.selected_questions.discard(r)
         st.session_state[f"cb_{r}"] = False
 
@@ -467,10 +483,10 @@ st.write("")
 # Question Cards Grid
 # ---------------------------
 for q in page_slice:
-    relpath = q["relpath"]
-    is_selected = relpath in st.session_state.selected_questions
-    if f"cb_{relpath}" not in st.session_state:
-        st.session_state[f"cb_{relpath}"] = is_selected
+    q_key = q["path"]
+    is_selected = q_key in st.session_state.selected_questions
+    if f"cb_{q_key}" not in st.session_state:
+        st.session_state[f"cb_{q_key}"] = is_selected
 
     meta = q.get("meta", {})
     diff_badge = get_difficulty_badge_html(meta.get("difficulty"))
@@ -486,9 +502,9 @@ for q in page_slice:
         with row_c1:
             st.checkbox(
                 f"Select {q['filename']}",
-                key=f"cb_{relpath}",
+                key=f"cb_{q_key}",
                 on_change=toggle_selection,
-                args=(relpath,),
+                args=(q_key,),
                 label_visibility="collapsed",
             )
 
@@ -509,11 +525,11 @@ for q in page_slice:
             st.markdown(preview_snippet, unsafe_allow_html=True)
 
         with row_c3:
-            if st.button("🔍", key=f"btn_inspect_{relpath}", use_container_width=False):
+            if st.button("🔍", key=f"btn_inspect_{q_key}", use_container_width=False):
                 show_question_dialog(q)
 
         with row_c4:
-            if st.button("📝", key=f"btn_edit_{relpath}", use_container_width=False):
+            if st.button("📝", key=f"btn_edit_{q_key}", use_container_width=False):
                 edit_question(q)
 
         st.markdown(
@@ -525,7 +541,7 @@ for q in page_slice:
 # ---------------------------
 # Export & Compilation Section
 # ---------------------------
-chosen = [q for q in filtered if q["relpath"] in st.session_state.selected_questions]
+chosen = [q for q in filtered if q["path"] in st.session_state.selected_questions]
 
 if sort_by_difficulty:
     difficulty_order = {"Easy": 0, "Medium": 1, "Hard": 2}
@@ -574,7 +590,7 @@ if export_clicked and len(chosen) > 0:
                 }
                 write_md_file(qdict, q["path"])
                 try:
-                    upsert_question(qdict, q["path"], QUESTIONS_DIR)
+                    upsert_question(qdict, q["path"], Path(q.get("source_dir", existing_dirs[0])))
                 except Exception as e_idx:
                     logger.warning(f"Could not update index for {q['path']}: {e_idx}")
 
